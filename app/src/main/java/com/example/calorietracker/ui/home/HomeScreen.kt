@@ -202,21 +202,38 @@ fun HomeScreen(
                 }
             }
         }
-        ExtendedFloatingActionButton(
-            { add(null, false) },
-            Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
-            containerColor = Pine,
+        Surface(
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
+            color = Pine,
             contentColor = Color.White,
-            shape = RoundedCornerShape(28.dp),
+            shape = RoundedCornerShape(50),
+            shadowElevation = 6.dp,
         ) {
-            Icon(painterResource(R.drawable.camera), null)
-            Text(" 拍照", fontWeight = FontWeight.Bold)
-            Text("   │   ", color = Lime)
-            Text(
-                "手动补记",
-                Modifier.clickable { add(null, true) }.padding(vertical = 15.dp),
-                fontWeight = FontWeight.Bold,
-            )
+            Row(
+                Modifier.widthIn(max = 264.dp).height(56.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val half = Modifier.weight(1f).fillMaxHeight()
+                Row(
+                    half.clickable(role = androidx.compose.ui.semantics.Role.Button) {
+                        add(null, false)
+                    },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    Icon(painterResource(R.drawable.camera), null)
+                    Text(" 拍照", fontWeight = FontWeight.Bold)
+                }
+                VerticalDivider(Modifier.height(22.dp), color = Lime)
+                Box(
+                    half.clickable(role = androidx.compose.ui.semantics.Role.Button) {
+                        add(null, true)
+                    },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("手动补记", fontWeight = FontWeight.Bold)
+                }
+            }
         }
     }
     deleting?.let { d ->

@@ -62,6 +62,7 @@ fun MealConfirmScreen(
                 Field("餐食名称", d.summary) { update(d.copy(summary = it.take(80))) }
                 d.reference?.takeUnless { it == "无" }?.let { Caption("估重参考 · $it") }
                 d.note?.let { Caption(it) }
+                if (d.label) Caption("请对照包装核对每份或每 100 克的热量、营养素和实际食用量。")
                 if (d.clamped || d.items.any { it.confidence < .6 })
                     Note("当前估算把握度较低，建议轻点下方份量或克重微调。")
             }
@@ -99,7 +100,7 @@ fun MealConfirmScreen(
                         }
                         TextButton({ grams = i }) { Text("${v.grams.short()} g  ✎") }
                         TextButton({
-                            update(d.copy(items = d.items.filterIndexed { j, _ -> j != i }))
+                            update(d.withFoods(d.items.filterIndexed { j, _ -> j != i }))
                         }) {
                             Text("移除", color = Coral)
                         }
@@ -127,11 +128,7 @@ fun MealConfirmScreen(
             val next =
                 if (index < 0) d.items + food
                 else d.items.mapIndexed { i, f -> if (i == index) food else f }
-            val name =
-                if (d.summary.isBlank() || d.summary == d.items.joinToString("、") { it.name })
-                    next.joinToString("、") { it.name }
-                else d.summary
-            update(d.copy(items = next, summary = name))
+            update(d.withFoods(next))
             edit = null
         }
     }
@@ -238,10 +235,10 @@ private fun FoodEditor(food: Food?, cancel: () -> Unit, done: (Food) -> Unit) {
                             fat.amount(),
                         )
                     done(
-                        (food ?: Food(name, base)).copy(
-                            name = name.trim(),
-                            base = base,
-                            method = method.ifBlank { "未知" },
+                        (food ?: Food(name, base)).editBase(
+                            name.trim(),
+                            base,
+                            method.ifBlank { "未知" },
                         )
                     )
                 },

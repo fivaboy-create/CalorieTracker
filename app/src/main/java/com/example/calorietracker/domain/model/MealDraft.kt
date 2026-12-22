@@ -20,7 +20,15 @@ data class Food(
     val method: String = "未知",
     val oil: OilLevel = OilLevel.NORMAL,
     val confidence: Double = 1.0,
-)
+) {
+    fun editBase(name: String, nutrients: Nutrients, method: String) =
+        copy(
+            name = name,
+            base = nutrients,
+            method = method,
+            manual = manual.takeIf { nutrients.grams == base.grams },
+        )
+}
 
 data class MealDraft(
     val id: Long = 0,
@@ -41,7 +49,24 @@ data class MealDraft(
     val oil: OilLevel = OilLevel.NORMAL,
     val eaten: Double = 1.0,
     val recorded: Long = System.currentTimeMillis(),
-)
+) {
+    // An AI range describes the original set of foods and their base nutrition.
+    fun withFoods(next: List<Food>): MealDraft {
+        val changed =
+            items.size != next.size || items.indices.any { items[it].base != next[it].base }
+        val title =
+            if (summary.isBlank() || summary == items.joinToString("、") { it.name })
+                next.joinToString("、") { it.name }
+            else summary
+        return copy(
+            items = next,
+            summary = title,
+            raw = if (changed) 0 else raw,
+            low = if (changed) 0 else low,
+            high = if (changed) 0 else high,
+        )
+    }
+}
 
 data class Adjusted(val values: List<Nutrients>, val total: Nutrients, val low: Int, val high: Int)
 

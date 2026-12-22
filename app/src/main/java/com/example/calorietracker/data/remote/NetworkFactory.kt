@@ -49,9 +49,12 @@ object NetworkFactory {
             require(c.model.matches(Regex("[a-zA-Z0-9_.-]+")))
             base.removeSuffix("/v1beta") + "/v1beta/models/${c.model}:generateContent"
         } else {
-            val prefix =
-                if (base.endsWith("/v1") || Regex("/v[0-9]+$").containsMatchIn(base)) base
-                else "$base/v1"
+            val root = base.removeSuffix("/chat/completions").trimEnd('/')
+            val prefix = when {
+                root == "https://api.deepseek.com" -> root
+                Regex("/v[0-9]+$").containsMatchIn(root) -> root
+                else -> "$root/v1"
+            }
             "$prefix/chat/completions"
         }
     }

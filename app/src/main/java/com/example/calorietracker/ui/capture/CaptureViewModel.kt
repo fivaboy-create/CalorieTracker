@@ -4,6 +4,10 @@ import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.*
 import com.example.calorietracker.CalorieTrackerApp
+import com.example.calorietracker.core.security.CredentialStoreReset
+import com.example.calorietracker.core.security.CredentialStoreUnavailable
+import com.example.calorietracker.data.remote.provider.VisionBlocked
+import com.example.calorietracker.data.remote.provider.VisionTruncated
 import com.example.calorietracker.data.repository.MissingKey
 import com.example.calorietracker.domain.model.*
 import java.io.File
@@ -16,6 +20,10 @@ import retrofit2.HttpException
 
 fun visionError(e: Exception) =
     when (e) {
+        is CredentialStoreReset -> "本地密钥存储已重置，请重新填写 API Key"
+        is CredentialStoreUnavailable -> "暂时无法访问本地密钥存储，请解锁设备后重试。"
+        is VisionBlocked -> "识别服务已拦截本次请求，请更换照片或手动录入。"
+        is VisionTruncated -> "识别结果超过输出上限，请分开拍摄或手动录入。"
         is MissingKey -> "尚未配置 API Key，请前往设置填写，或改用手动录入。"
         is HttpException -> "服务返回 HTTP ${e.code()}，请检查地址、模型、密钥或额度。"
         is SocketTimeoutException -> "识别超时，请稍后重试。"

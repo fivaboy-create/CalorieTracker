@@ -4,6 +4,7 @@ import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.*
 import com.example.calorietracker.CalorieTrackerApp
+import com.example.calorietracker.core.security.CredentialStoreReset
 import com.example.calorietracker.data.local.prefs.ApiConfig
 import com.example.calorietracker.ui.capture.visionError
 import kotlinx.coroutines.*
@@ -32,6 +33,9 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
                     block(initial)
                 } catch (e: CancellationException) {
                     throw e
+                } catch (e: CredentialStoreReset) {
+                    mutable.update { it.copy(key = "") }
+                    visionError(e)
                 } catch (e: IllegalArgumentException) {
                     "请检查 HTTPS 地址和模型名称，不要在地址里填写密钥或参数。"
                 } catch (e: Exception) {
@@ -44,7 +48,9 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     init {
         runAction {
             val config = c.prefs.config.first()
-            mutable.value = State(config, c.vision.key(config))
+            mutable.value = State(config = config)
+            val key = c.vision.key(config)
+            mutable.update { it.copy(key = key) }
             ""
         }
     }

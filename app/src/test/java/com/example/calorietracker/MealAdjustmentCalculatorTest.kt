@@ -11,6 +11,36 @@ class MealAdjustmentCalculatorTest {
     val d = MealDraft(items = listOf(food), raw = 400, low = 350, high = 450)
 
     @Test
+    fun changedFoodsUseFreshInterval() {
+        val more = d.withFoods(listOf(food, food))
+        val less = d.copy(items = listOf(food, food)).withFoods(listOf(food))
+        val edited = d.withFoods(listOf(food.copy(base = food.base.copy(kcal = 250.0))))
+        for (meal in listOf(more, less, edited)) {
+            assertEquals(listOf(0, 0, 0), listOf(meal.raw, meal.low, meal.high))
+        }
+        assertEquals(680, adjust(more).low)
+        assertEquals(460, adjust(less).high)
+        assertEquals(213, adjust(edited).low)
+        assertEquals(288, adjust(edited).high)
+    }
+
+    @Test
+    fun weightChangeDropsOverrideButRenamingDoesNot() {
+        val old = Food("米饭", Nutrients(100.0, 120.0), manual = 150.0)
+        val renamed = old.editBase("饭", old.base, "蒸")
+        val draft = d.copy(items = listOf(old), summary = "米饭").withFoods(listOf(renamed))
+        assertEquals(150.0, renamed.manual)
+        assertEquals("饭", draft.summary)
+        assertEquals(400, draft.raw)
+        val changed = renamed.editBase("饭", Nutrients(200.0, 240.0), "蒸")
+        assertNull(changed.manual)
+        assertEquals(240.0, adjust(draft.withFoods(listOf(changed))).total.kcal, 0.0)
+        val caloriesOnly = old.editBase("饭", old.base.copy(kcal = 118.0), "蒸")
+        assertEquals(150.0, caloriesOnly.manual)
+        assertEquals(0, draft.withFoods(listOf(caloriesOnly)).raw)
+    }
+
+    @Test
     fun oilOnlyAffectsFatAndEnergy() {
         assertEquals(
             Nutrients(100.0, 227.0, 10.0, 17.5, 13.0),

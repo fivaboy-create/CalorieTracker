@@ -12,6 +12,30 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import retrofit2.HttpException
 
+class VisionBlocked : Exception()
+
+class VisionTruncated : Exception()
+
+private const val OUTPUT_TOKENS = 4096
+
+private fun JsonElement?.textOrNull() = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+private fun JsonObject.firstObject(name: String) =
+    (this[name] as? JsonArray)?.firstOrNull() as? JsonObject
+
+private fun readText(value: JsonElement?): String {
+    val text =
+        value.textOrNull()
+            ?: (value as? JsonArray)?.joinToString("") { part ->
+                val obj = part as? JsonObject
+                if (obj?.get("type").textOrNull() == "refusal") throw VisionBlocked()
+                if ((obj?.get("thought") as? JsonPrimitive)?.booleanOrNull == true) ""
+                else obj?.get("text").textOrNull() ?: part.textOrNull().orEmpty()
+            }
+    require(!text.isNullOrBlank()) { "识别结果缺少文本" }
+    return text
+}
+
 interface VisionNutritionProvider {
     val providerId: String
 
@@ -77,6 +101,10 @@ abstract class RemoteVision(
                     return@withContext Result.success(NutritionJsonSanitizer.parse(response))
                 } catch (e: CancellationException) {
                     throw e
+                } catch (e: VisionBlocked) {
+                    return@withContext Result.failure(e)
+                } catch (e: VisionTruncated) {
+                    return@withContext Result.failure(e)
                 } catch (e: Exception) {
                     val code = (e as? HttpException)?.code()
                     if (
@@ -84,8 +112,12 @@ abstract class RemoteVision(
                             (code != null && code !in listOf(400, 408, 429) && code < 500)
                     )
                         return@withContext Result.failure(e)
-                    if (code == 400) structured = false
-                    if (e !is IOException) text += " 上次输出不是合法 JSON，请仅返回符合 Schema 的纯 JSON。"
+                    when {
+                        code == 429 || (code != null && code in 500..599) -> delay(1000L)
+                        code == 400 -> structured = false
+                        code == null && e !is IOException ->
+                            text += " 上次输出不是合法 JSON，请仅返回符合 Schema 的纯 JSON。"
+                    }
                 }
             }
             error("识别失败")
@@ -99,6 +131,7 @@ class OpenAiCompatibleVisionProvider(c: ApiConfig, key: String, api: VisionApi) 
     override fun body(image: String?, mime: String, text: String, structured: Boolean) =
         buildJsonObject {
             put("model", c.model)
+            put("max_tokens", if (image == null) 64 else OUTPUT_TOKENS)
             put("temperature", .2)
             if (structured) put("response_format", obj("type" to "json_object"))
             putJsonArray("messages") {
@@ -117,17 +150,16 @@ class OpenAiCompatibleVisionProvider(c: ApiConfig, key: String, api: VisionApi) 
             }
         }
 
-    override fun extract(root: JsonObject) =
-        root
-            .getValue("choices")
-            .jsonArray
-            .first()
-            .jsonObject
-            .getValue("message")
-            .jsonObject
-            .getValue("content")
-            .jsonPrimitive
-            .content
+    override fun extract(root: JsonObject): String {
+        val choice = root.firstObject("choices")
+        val message = choice?.get("message") as? JsonObject
+        when (choice?.get("finish_reason").textOrNull()) {
+            "content_filter" -> throw VisionBlocked()
+            "length" -> throw VisionTruncated()
+        }
+        if (!message?.get("refusal").textOrNull().isNullOrBlank()) throw VisionBlocked()
+        return readText(message?.get("content"))
+    }
 }
 
 class GeminiFlashVisionProvider(c: ApiConfig, key: String, api: VisionApi) :
@@ -142,6 +174,7 @@ class GeminiFlashVisionProvider(c: ApiConfig, key: String, api: VisionApi) :
                     obj("parts" to array(obj("text" to NutritionSystemPrompt))),
                 )
             putJsonObject("generationConfig") {
+                put("maxOutputTokens", if (image == null) 256 else OUTPUT_TOKENS)
                 put("temperature", .2)
                 if (structured) put("responseMimeType", "application/json")
             }
@@ -153,15 +186,23 @@ class GeminiFlashVisionProvider(c: ApiConfig, key: String, api: VisionApi) :
             put("contents", array(obj("parts" to parts)))
         }
 
-    override fun extract(root: JsonObject) =
-        root
-            .getValue("candidates")
-            .jsonArray
-            .first()
-            .jsonObject
-            .getValue("content")
-            .jsonObject
-            .getValue("parts")
-            .jsonArray
-            .joinToString("") { it.jsonObject["text"]?.jsonPrimitive?.content.orEmpty() }
+    override fun extract(root: JsonObject): String {
+        val feedback = root["promptFeedback"] as? JsonObject
+        val block = feedback?.get("blockReason").textOrNull()
+        if (!block.isNullOrBlank() && block != "BLOCK_REASON_UNSPECIFIED") throw VisionBlocked()
+        val candidate = root.firstObject("candidates")
+        when (candidate?.get("finishReason").textOrNull()) {
+            "SAFETY",
+            "RECITATION",
+            "BLOCKLIST",
+            "PROHIBITED_CONTENT",
+            "SPII",
+            "IMAGE_SAFETY",
+            "IMAGE_PROHIBITED_CONTENT",
+            "IMAGE_RECITATION" -> throw VisionBlocked()
+            "MAX_TOKENS" -> throw VisionTruncated()
+        }
+        val content = candidate?.get("content") as? JsonObject
+        return readText(content?.get("parts"))
+    }
 }

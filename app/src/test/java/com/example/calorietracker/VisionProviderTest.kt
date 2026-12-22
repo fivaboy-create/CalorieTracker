@@ -106,6 +106,108 @@ class VisionProviderTest {
         assertTrue("上次输出" in api.requests.last().third)
     }
 
+    @Test
+    fun arrayContentIsJoinedAndHasOutputLimit() = runTest {
+        val api = Fake {
+            """{"choices":[{"message":{"content":[null,{"type":"text","text":${JsonPrimitive(sample.take(12))}},{"type":"text","text":${JsonPrimitive(sample.drop(12))}}]}}]}"""
+        }
+        val result =
+            OpenAiCompatibleVisionProvider(ApiConfig(), credential, api).analyzeFoodImage("x")
+        assertEquals("米饭", result.getOrThrow().summary)
+        val body = Json.parseToJsonElement(api.requests.single().third).jsonObject
+        assertEquals(4096, body.getValue("max_tokens").jsonPrimitive.int)
+    }
+
+    @Test
+    fun geminiBlocksNeverRetry() = runTest {
+        for (blocked in
+            listOf(
+                """{"promptFeedback":{"blockReason":"SAFETY"}}""",
+                """{"candidates":[{"finishReason":"SAFETY"}]}""",
+                """{"candidates":[{"finishReason":"PROHIBITED_CONTENT","content":null}]}""",
+            )) {
+            val api = Fake { blocked }
+            val result =
+                GeminiFlashVisionProvider(ApiConfig(true), credential, api).analyzeFoodImage("x")
+            assertTrue(result.exceptionOrNull() is VisionBlocked)
+            val body = Json.parseToJsonElement(api.requests.single().third).jsonObject
+            assertEquals(
+                4096,
+                body
+                    .getValue("generationConfig")
+                    .jsonObject
+                    .getValue("maxOutputTokens")
+                    .jsonPrimitive
+                    .int,
+            )
+        }
+    }
+
+    @Test
+    fun refusalAndTruncationAreTerminal() = runTest {
+        for (reason in listOf("content_filter", "length")) {
+            val api = Fake {
+                """{"choices":[{"finish_reason":"$reason","message":{"content":null}}]}"""
+            }
+            val result =
+                OpenAiCompatibleVisionProvider(ApiConfig(), credential, api).analyzeFoodImage("x")
+            if (reason == "length") assertTrue(result.exceptionOrNull() is VisionTruncated)
+            else assertTrue(result.exceptionOrNull() is VisionBlocked)
+            assertEquals(1, api.requests.size)
+        }
+    }
+
+    @Test
+    fun serverBackoffAndRetryLimit() = runTest {
+        for (code in listOf(429, 503)) {
+            val times = mutableListOf<Long>()
+            val api = Fake {
+                times.add(System.nanoTime())
+                throw HttpException(retrofit2.Response.error<String>(code, "busy".toResponseBody()))
+            }
+            val result =
+                OpenAiCompatibleVisionProvider(ApiConfig(), credential, api).analyzeFoodImage("x")
+            assertEquals(code, (result.exceptionOrNull() as HttpException).code())
+            assertEquals(2, times.size)
+            assertTrue(times.last() - times.first() >= 800_000_000L)
+            assertEquals(api.requests.first().third, api.requests.last().third)
+        }
+    }
+
+    @Test
+    fun cancellationEscapesWithoutRetry() = runTest {
+        val api = Fake { throw kotlinx.coroutines.CancellationException() }
+        try {
+            OpenAiCompatibleVisionProvider(ApiConfig(), credential, api).analyzeFoodImage("x")
+            fail("Cancellation was swallowed")
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            assertEquals(1, api.requests.size)
+        }
+    }
+
+    @Test
+    fun acceptsFullCompletionUrl() {
+        for (suffix in listOf("", "/", "/chat/completions", "/v1/", "/v1/chat/completions///")) {
+            assertEquals(
+                "https://example.org/v1/chat/completions",
+                NetworkFactory.endpoint(ApiConfig(url = "https://example.org$suffix")),
+            )
+        }
+        val custom = "https://example.org/api/v4/chat/completions"
+        assertEquals(custom, NetworkFactory.endpoint(ApiConfig(url = custom)))
+    }
+
+    @Test
+    fun officialDeepSeekVisionEndpoint() {
+        val root = "https://api.deepseek.com"
+        for (url in listOf(root, "$root/chat/completions/")) {
+            assertEquals(
+                "$root/chat/completions",
+                NetworkFactory.endpoint(ApiConfig(url = url, model = "deepseek-flash")),
+            )
+        }
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun noCleartext() {
         NetworkFactory.endpoint(ApiConfig(url = "http://example.org"))
