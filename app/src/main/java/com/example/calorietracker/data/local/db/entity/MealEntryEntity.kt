@@ -42,4 +42,6 @@ data class MealEntryEntity(
     val recordedAtEpochMs: Long,
     val wasClamped: Boolean = false,
     val updatedAtEpochMs: Long,
+    val userHint: String? = null,
+    val hintConflict: String? = null,
 )

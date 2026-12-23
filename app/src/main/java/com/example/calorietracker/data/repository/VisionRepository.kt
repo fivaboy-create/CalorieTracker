@@ -46,7 +46,7 @@ class VisionRepository(
             val base64 =
                 Base64.encodeToString(File(checkNotNull(d.image)).readBytes(), Base64.NO_WRAP)
             vision
-                .analyzeFoodImage(base64, hintMealType = d.type)
+                .analyzeFoodImage(base64, hintMealType = d.type, userHint = d.userHint)
                 .getOrThrow()
                 .copy(date = d.date, type = d.type, image = d.image)
         }

@@ -17,5 +17,6 @@ class AppContainer(context: Context) {
             prefs,
             com.example.calorietracker.core.security.SecureCredentialStore(context),
         )
+    val recipes = RecipeRepository(database.recipes())
     val meals = MealRepository(database.meals(), context)
 }

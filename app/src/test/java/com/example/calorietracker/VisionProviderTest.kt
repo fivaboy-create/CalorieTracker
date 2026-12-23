@@ -73,6 +73,48 @@ class VisionProviderTest {
     }
 
     @Test
+    fun conflictAndHintSurviveBothProtocolsAndRetry() = runTest {
+        val hint = "自制酸奶，\"无糖\"\n吃了150克"
+        val result = sample.dropLast(1) + ""","hint_conflict":"图中像米饭，请核对"}"""
+        for (gemini in listOf(false, true)) {
+            val api = Fake {
+                val text = JsonPrimitive(if (it == 1) "bad" else result)
+                if (gemini) """{"candidates":[{"content":{"parts":[{"text":$text}]}}]}"""
+                else """{"choices":[{"message":{"content":$text}}]}"""
+            }
+            val provider =
+                if (gemini) GeminiFlashVisionProvider(ApiConfig(true), credential, api)
+                else OpenAiCompatibleVisionProvider(ApiConfig(), credential, api)
+            val d = provider.analyzeFoodImage("data", userHint = hint).getOrThrow()
+            assertEquals(hint, d.userHint)
+            assertEquals("图中像米饭，请核对", d.hintConflict)
+            assertEquals(2, api.requests.size)
+            api.requests.forEach { (_, _, body) ->
+                val obj = Json.parseToJsonElement(body).jsonObject
+                val msg =
+                    if (gemini)
+                        obj.getValue("contents").jsonArray.single().jsonObject.getValue("parts")
+                    else obj.getValue("messages").jsonArray.last().jsonObject.getValue("content")
+                val text = msg.jsonArray.first().jsonObject.getValue("text").jsonPrimitive.content
+                assertTrue(text.contains(JsonPrimitive(hint).toString()))
+            }
+        }
+    }
+
+    @Test
+    fun noDescriptionOmitsHintAndConflict() = runTest {
+        val result = sample.dropLast(1) + ""","hint_conflict":true}"""
+        val api = Fake { """{"choices":[{"message":{"content":${JsonPrimitive(result)}}}]}""" }
+        val d =
+            OpenAiCompatibleVisionProvider(ApiConfig(), credential, api)
+                .analyzeFoodImage("data", userHint = "  ")
+                .getOrThrow()
+        assertNull(d.hintConflict)
+        assertEquals("", d.userHint)
+        assertFalse(api.requests.single().third.contains("餐食补充说明"))
+    }
+
+    @Test
     fun unauthorizedDoesNotRetry() = runTest {
         val api = Fake {
             throw HttpException(retrofit2.Response.error<String>(401, "denied".toResponseBody()))

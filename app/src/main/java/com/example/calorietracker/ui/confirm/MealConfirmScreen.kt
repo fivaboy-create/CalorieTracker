@@ -10,12 +10,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import com.example.calorietracker.domain.calculator.MealAdjustmentCalculator
 import com.example.calorietracker.domain.model.*
+import com.example.calorietracker.ui.capture.CaptureViewModel
 import com.example.calorietracker.ui.components.*
 import com.example.calorietracker.ui.home.Thumbnail
+import com.example.calorietracker.ui.recipe.RecipeLibrary
 import com.example.calorietracker.ui.theme.*
 
 @Composable
 fun MealConfirmScreen(
+    vm: CaptureViewModel,
     d: MealDraft,
     busy: Boolean,
     error: String?,
@@ -26,6 +29,21 @@ fun MealConfirmScreen(
     val a = remember(d) { MealAdjustmentCalculator.adjust(d) }
     val total = a.total
     var edit by rememberSaveable { mutableStateOf<Int?>(if (d.items.isEmpty()) -1 else null) }
+    var library by rememberSaveable { mutableStateOf(false) }
+    var rememberMeal by rememberSaveable { mutableStateOf(false) }
+    if (library || rememberMeal)
+        RecipeLibrary(
+            vm,
+            hint = d.userHint,
+            seed = if (rememberMeal) Recipe.fromMeal(d) else null,
+            dismiss = {
+                library = false
+                rememberMeal = false
+            },
+        ) { food ->
+            library = false
+            update(d.withFoods(d.items + food))
+        }
     var grams by rememberSaveable { mutableStateOf<Int?>(null) }
     Column(Modifier.fillMaxSize().imePadding()) {
         Row(Modifier.padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -60,6 +78,18 @@ fun MealConfirmScreen(
                     fontSize = 14.sp,
                 )
                 Field("餐食名称", d.summary) { update(d.copy(summary = it.take(80))) }
+                d.hintConflict?.let { Note("识别时发现说明与照片可能不符 · $it") }
+                if (d.image != null || d.userHint.isNotBlank()) {
+                    OutlinedTextField(
+                        d.userHint,
+                        { update(d.copy(userHint = it.take(FoodHint.LIMIT))) },
+                        Modifier.fillMaxWidth(),
+                        label = { Text("补充说明") },
+                        maxLines = 4,
+                        enabled = !busy,
+                    )
+                    Caption("修改说明只更新记录，不会重新识别或改变热量。")
+                }
                 d.reference?.takeUnless { it == "无" }?.let { Caption("估重参考 · $it") }
                 d.note?.let { Caption(it) }
                 if (d.label) Caption("请对照包装核对每份或每 100 克的热量、营养素和实际食用量。")
@@ -88,6 +118,11 @@ fun MealConfirmScreen(
                     Heading("食物明细")
                     Spacer(Modifier.weight(1f))
                     TextButton({ edit = -1 }) { Text("＋ 添加食物") }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    TextButton({ library = true }, enabled = !busy) { Text("我的食物") }
+                    if (d.items.isNotEmpty())
+                        TextButton({ rememberMeal = true }, enabled = !busy) { Text("记住这份配方") }
                 }
                 if (d.items.isEmpty()) Caption("请至少添加一项食物。")
                 d.items.forEachIndexed { i, item ->
@@ -167,13 +202,25 @@ fun MealConfirmScreen(
     }
 }
 
-private fun Double.shortPrecise() = toString().removeSuffix(".0")
+internal fun Double.shortPrecise() =
+    java.math.BigDecimal.valueOf(this)
+        .setScale(3, java.math.RoundingMode.HALF_UP)
+        .stripTrailingZeros()
+        .toPlainString()
 
 private fun String.amount(max: Double = 500.0) =
     if (isEmpty()) 0.0 else toDoubleOrNull()?.takeIf { it in 0.0..max } ?: -1.0
 
 @Composable
-private fun FoodEditor(food: Food?, cancel: () -> Unit, done: (Food) -> Unit) {
+internal fun FoodEditor(
+    food: Food?,
+    cancel: () -> Unit,
+    ingredient: Boolean = false,
+    done: (Food) -> Unit,
+) {
+    var per100 by rememberSaveable { mutableStateOf(false) }
+    val maxKcal = if (ingredient && !per100) 50000.0 else 5000.0
+    val maxMacro = if (ingredient && !per100) 3000.0 else 500.0
     var name by rememberSaveable { mutableStateOf(food?.name.orEmpty()) }
     var weight by rememberSaveable { mutableStateOf(food?.base?.grams?.shortPrecise() ?: "100") }
     var kcal by rememberSaveable { mutableStateOf(food?.base?.kcal?.shortPrecise().orEmpty()) }
@@ -187,11 +234,11 @@ private fun FoodEditor(food: Food?, cancel: () -> Unit, done: (Food) -> Unit) {
         name.isNotBlank() &&
             weight.amount(3000.0) >= 1 &&
             kcal.isNotBlank() &&
-            kcal.amount(5000.0) >= 0 &&
-            minOf(protein.amount(), carbs.amount(), fat.amount()) >= 0
+            kcal.amount(maxKcal) >= 0 &&
+            minOf(protein.amount(maxMacro), carbs.amount(maxMacro), fat.amount(maxMacro)) >= 0
     AlertDialog(
         cancel,
-        title = { Heading(if (food == null) "添加食物" else "编辑基础营养") },
+        title = { Heading(if (ingredient) "配方原料" else if (food == null) "添加食物" else "编辑基础营养") },
         text = {
             Column(
                 Modifier.verticalScroll(rememberScrollState()),
@@ -201,26 +248,56 @@ private fun FoodEditor(food: Food?, cancel: () -> Unit, done: (Food) -> Unit) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Field("重量 g", weight, Modifier.weight(1f), true, weight.amount(3000.0) < 1) {
                         weight = it
+                        if (
+                            ingredient &&
+                                food != null &&
+                                food.base.grams > 0 &&
+                                it.amount(3000.0) >= 1
+                        ) {
+                            val scaled = food.base.atWeight(it.amount(3000.0))
+                            kcal = scaled.kcal.shortPrecise()
+                            protein = scaled.protein.shortPrecise()
+                            carbs = scaled.carbs.shortPrecise()
+                            fat = scaled.fat.shortPrecise()
+                        }
                     }
-                    Field("热量 kcal", kcal, Modifier.weight(1f), true, kcal.amount(5000.0) < 0) {
+                    Field("热量 kcal", kcal, Modifier.weight(1f), true, kcal.amount(maxKcal) < 0) {
                         kcal = it
                     }
                 }
-                Caption("填写上述重量对应的总热量。下方营养素可选，单位为克。")
+                if (ingredient && food != null) Caption("改重量会按原配方等比换算，请先填重量再修正营养。")
+                if (ingredient && food == null)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(per100, { per100 = it })
+                        Text("按每 100 克填写营养")
+                    }
+                Caption(
+                    if (per100) "重量填实际用量，热量和三项营养素填每 100 克的数值。" else "填写上述重量对应的总热量。下方营养素可选，单位为克。"
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Field("蛋白质", protein, Modifier.weight(1f), true, protein.amount() < 0) {
+                    Field("蛋白质", protein, Modifier.weight(1f), true, protein.amount(maxMacro) < 0) {
                         protein = it
                     }
-                    Field("碳水", carbs, Modifier.weight(1f), true, carbs.amount() < 0) { carbs = it }
-                    Field("脂肪", fat, Modifier.weight(1f), true, fat.amount() < 0) { fat = it }
+                    Field("碳水", carbs, Modifier.weight(1f), true, carbs.amount(maxMacro) < 0) {
+                        carbs = it
+                    }
+                    Field("脂肪", fat, Modifier.weight(1f), true, fat.amount(maxMacro) < 0) {
+                        fat = it
+                    }
                 }
                 Field("烹饪方式（可选）", method) { method = it.take(24) }
                 if (
                     weight.amount(3000.0) < 1 ||
-                        kcal.amount(5000.0) < 0 ||
-                        minOf(protein.amount(), carbs.amount(), fat.amount()) < 0
+                        kcal.amount(maxKcal) < 0 ||
+                        minOf(
+                            protein.amount(maxMacro),
+                            carbs.amount(maxMacro),
+                            fat.amount(maxMacro),
+                        ) < 0
                 )
-                    Note("重量需至少 1 g 且不超过 3000 g，热量上限 5000 kcal，单项营养素上限 500 g。")
+                    Note(
+                        "重量需至少 1 g 且不超过 3000 g，热量上限 ${maxKcal.toInt()} kcal，单项营养素上限 ${maxMacro.toInt()} g。"
+                    )
             }
         },
         confirmButton = {
@@ -228,12 +305,13 @@ private fun FoodEditor(food: Food?, cancel: () -> Unit, done: (Food) -> Unit) {
                 {
                     val base =
                         Nutrients(
-                            weight.amount(3000.0),
-                            kcal.amount(5000.0),
-                            protein.amount(),
-                            carbs.amount(),
-                            fat.amount(),
-                        )
+                                if (per100) 100.0 else weight.amount(3000.0),
+                                kcal.amount(maxKcal),
+                                protein.amount(maxMacro),
+                                carbs.amount(maxMacro),
+                                fat.amount(maxMacro),
+                            )
+                            .let { if (per100) it.atWeight(weight.amount(3000.0)) else it }
                     done(
                         (food ?: Food(name, base)).editBase(
                             name.trim(),

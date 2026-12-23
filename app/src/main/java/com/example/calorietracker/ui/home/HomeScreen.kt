@@ -36,6 +36,7 @@ fun HomeScreen(
     add: (MealType?, Boolean) -> Unit,
     edit: (MealDraft) -> Unit,
     remove: (Long) -> Unit,
+    openRecipes: () -> Unit,
     history: Boolean = false,
     chart: @Composable () -> Unit = {},
 ) {
@@ -129,10 +130,15 @@ fun HomeScreen(
                 }
             }
             item {
-                Heading(
-                    if (date == today) "今日餐食"
-                    else "${date.year} 年 ${date.monthValue} 月 ${date.dayOfMonth} 日"
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Heading(
+                            if (date == today) "今日餐食"
+                            else "${date.year} 年 ${date.monthValue} 月 ${date.dayOfMonth} 日"
+                        )
+                    }
+                    TextButton(openRecipes) { Text("我的食物") }
+                }
             }
             MealType.entries.forEach { type ->
                 val group = meals.filter { it.draft.type == type }

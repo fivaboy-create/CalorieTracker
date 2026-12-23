@@ -43,6 +43,13 @@ class CaptureViewModel(app: Application) : AndroidViewModel(app) {
     private val mutable = MutableStateFlow(State())
     val state = mutable.asStateFlow()
     val config = c.prefs.config.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    val recipes =
+        c.recipes.all.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    suspend fun saveRecipe(recipe: Recipe) = c.recipes.save(recipe)
+
+    suspend fun deleteRecipe(id: Long) = c.recipes.delete(id)
+
     private var work: Job? = null
 
     fun begin(date: LocalDate, type: MealType?, old: MealDraft? = null) {

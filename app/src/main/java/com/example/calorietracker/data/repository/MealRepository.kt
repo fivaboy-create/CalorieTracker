@@ -72,6 +72,8 @@ class MealRepository(private val dao: MealDao, private val context: Context) {
                     OilLevel.valueOf(oilLevel),
                     eatenRatio,
                     recordedAtEpochMs,
+                    userHint.orEmpty(),
+                    hintConflict,
                 )
             Meal(draft, MealAdjustmentCalculator.adjust(draft))
         }
@@ -107,6 +109,8 @@ class MealRepository(private val dao: MealDao, private val context: Context) {
                     d.recorded,
                     d.clamped,
                     System.currentTimeMillis(),
+                    d.userHint.trim().ifBlank { null },
+                    d.hintConflict,
                 )
             val items =
                 d.items.mapIndexed { i, f ->
@@ -164,6 +168,11 @@ class MealRepository(private val dao: MealDao, private val context: Context) {
             cleanup()
         }
 
+    private fun csvText(value: String) =
+        value.replace("\"", "\"\"").trimStart().let {
+            if (it.firstOrNull() in listOf('=', '+', '-', '@')) "'$it" else it
+        }
+
     suspend fun export(uri: Uri, csv: Boolean) =
         withContext(Dispatchers.IO) {
             val rows = dao.getAllMealsForExport()
@@ -172,24 +181,17 @@ class MealRepository(private val dao: MealDao, private val context: Context) {
                 .use { out ->
                     if (!csv) {
                         out.write(
-                            exportJson
-                                .encodeToString(
-                                    rows.map {
-                                        it.copy(entry = it.entry.copy(imageLocalPath = null))
-                                    }
-                                )
+                            exportJson.encodeToString(
+                                rows.map { it.copy(entry = it.entry.copy(imageLocalPath = null)) }
+                            )
                         )
                     } else {
-                        out.write("\uFEFF日期,餐次,名称,实吃比例,kcal,蛋白质g,碳水g,脂肪g\r\n")
+                        out.write("\uFEFF日期,餐次,名称,实吃比例,kcal,蛋白质g,碳水g,脂肪g,补充说明\r\n")
                         rows.forEach { row ->
                             with(row.entry) {
-                                val name =
-                                    dishSummary.replace("\"", "\"\"").trimStart().let {
-                                        if (it.firstOrNull() in listOf('=', '+', '-', '@')) "'$it"
-                                        else it
-                                    }
+                                val name = csvText(dishSummary)
                                 out.write(
-                                    "$dateKey,${MealType.valueOf(mealType).label},\"$name\",$eatenRatio,$totalKcal,$totalProteinG,$totalCarbsG,$totalFatG\r\n"
+                                    "$dateKey,${MealType.valueOf(mealType).label},\"$name\",$eatenRatio,$totalKcal,$totalProteinG,$totalCarbsG,$totalFatG,\"${csvText(userHint.orEmpty())}\"\r\n"
                                 )
                             }
                         }

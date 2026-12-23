@@ -7,6 +7,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
@@ -30,6 +31,7 @@ import com.example.calorietracker.ui.navigation.AppRoute.HOME
 import com.example.calorietracker.ui.navigation.AppRoute.PROFILE
 import com.example.calorietracker.ui.navigation.AppRoute.SETTINGS
 import com.example.calorietracker.ui.onboarding.*
+import com.example.calorietracker.ui.recipe.RecipeLibrary
 import com.example.calorietracker.ui.settings.SettingsScreen
 import com.example.calorietracker.ui.theme.*
 import java.time.LocalDate
@@ -143,6 +145,7 @@ fun AppNavHost(vm: HomeViewModel) {
                             val draft = editing.draft
                             if (draft != null)
                                 MealConfirmScreen(
+                                    capture,
                                     draft,
                                     editing.busy != null,
                                     editing.error,
@@ -163,6 +166,15 @@ fun AppNavHost(vm: HomeViewModel) {
                         composable("api") { SettingsScreen(true, { nav.popBackStack() }, {}) }
                         tabs.take(2).forEach { r ->
                             composable(r) {
+                                var library by rememberSaveable { mutableStateOf(false) }
+                                if (library)
+                                    RecipeLibrary(capture, dismiss = { library = false }) { food ->
+                                        library = false
+                                        capture.update(
+                                            MealDraft(date = state.date).withFoods(listOf(food))
+                                        )
+                                        nav.navigate(CONFIRM)
+                                    }
                                 HomeScreen(
                                     profile,
                                     state.date,
@@ -177,6 +189,7 @@ fun AppNavHost(vm: HomeViewModel) {
                                         nav.navigate(CONFIRM)
                                     },
                                     { vm.delete(it) },
+                                    { library = true },
                                     r == HISTORY,
                                 ) {
                                     if (r == HISTORY)

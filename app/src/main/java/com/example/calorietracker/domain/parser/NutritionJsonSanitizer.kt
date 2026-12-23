@@ -91,6 +91,15 @@ object NutritionJsonSanitizer {
             label = root.field("nutrition_label_detected").toBoolean(),
             reference = root.field("reference_object_used"),
             note = root.field("assumption_note"),
+            hintConflict =
+                when (val reason = root.field("hint_conflict")) {
+                    null,
+                    "false",
+                    "null",
+                    "无" -> null
+                    "true" -> "请核对食物种类和用量。"
+                    else -> reason.take(240)
+                },
             clamped = clamped,
             raw = raw.roundToInt(),
             low = low,

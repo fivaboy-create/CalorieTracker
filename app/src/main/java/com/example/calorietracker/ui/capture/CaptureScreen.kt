@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -24,6 +25,7 @@ import androidx.lifecycle.compose.*
 import coil.compose.AsyncImage
 import com.example.calorietracker.domain.model.*
 import com.example.calorietracker.ui.components.*
+import com.example.calorietracker.ui.recipe.RecipeLibrary
 import com.example.calorietracker.ui.theme.*
 
 @Composable
@@ -90,7 +92,10 @@ fun CaptureScreen(
             TextButton(back) { Text("返回") }
         }
         Box(
-            Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(26.dp)).background(Ink),
+            Modifier.fillMaxWidth()
+                .aspectRatio(if (path == null) 1f else 1.55f)
+                .clip(RoundedCornerShape(26.dp))
+                .background(Ink),
             contentAlignment = Alignment.Center,
         ) {
             when {
@@ -165,7 +170,45 @@ fun CaptureScreen(
                 Text("从相册选择")
             }
         } else {
-            Caption("点「识别」后，压缩照片将发送至 ${config?.url.orEmpty()}。手动录入仅保存在本机。")
+            state.draft?.let { d ->
+                val recipes by vm.recipes.collectAsStateWithLifecycle()
+                val hint = d.userHint
+                val match = remember(recipes, hint) { recipes.firstOrNull { it.matches(hint) } }
+                var library by rememberSaveable { mutableStateOf(false) }
+                Column {
+                    OutlinedTextField(
+                        hint,
+                        { vm.update(d.copy(userHint = it.take(FoodHint.LIMIT))) },
+                        Modifier.fillMaxWidth(),
+                        label = { Text("补充说明（选填）") },
+                        placeholder = { Text("例如：我做的酸奶，全脂牛奶，没加糖，吃了 150 克") },
+                        minLines = 2,
+                        maxLines = 4,
+                    )
+                    Row(
+                        Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        FoodHint.tags.forEach { tag ->
+                            FilterChip(
+                                FoodHint.selected(hint, tag),
+                                { vm.update(d.copy(userHint = FoodHint.toggle(hint, tag))) },
+                                { Text(tag) },
+                            )
+                        }
+                    }
+                    TextButton({ library = true }) {
+                        Text(if (match == null) "我的食物 · 用本地配方计算" else "用「${match.name}」计算 · 无需上传")
+                    }
+                }
+                if (library)
+                    RecipeLibrary(vm, hint, dismiss = { library = false }) { food ->
+                        library = false
+                        vm.update(d.withFoods(listOf(food)))
+                        manual()
+                    }
+            }
+            Caption("点「识别」将压缩照片和补充说明发送至 ${config?.url.orEmpty()}。")
             Primary("识别", state.busy == null) { analyze() }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                 TextButton({ vm.retake() }) { Text("重新拍摄") }

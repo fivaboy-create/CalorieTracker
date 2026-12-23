@@ -2,6 +2,7 @@ package com.example.calorietracker.domain.model
 
 import java.time.LocalDate
 
+@kotlinx.serialization.Serializable
 data class Nutrients(
     val grams: Double = 0.0,
     val kcal: Double = 0.0,
@@ -13,6 +14,7 @@ data class Nutrients(
         Nutrients(grams + v.grams, kcal + v.kcal, protein + v.protein, carbs + v.carbs, fat + v.fat)
 }
 
+@kotlinx.serialization.Serializable
 data class Food(
     val name: String,
     val base: Nutrients,
@@ -49,6 +51,8 @@ data class MealDraft(
     val oil: OilLevel = OilLevel.NORMAL,
     val eaten: Double = 1.0,
     val recorded: Long = System.currentTimeMillis(),
+    val userHint: String = "",
+    val hintConflict: String? = null,
 ) {
     // An AI range describes the original set of foods and their base nutrition.
     fun withFoods(next: List<Food>): MealDraft {

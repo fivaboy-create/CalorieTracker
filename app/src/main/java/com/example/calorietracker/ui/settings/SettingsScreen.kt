@@ -120,7 +120,7 @@ fun SettingsScreen(
         if (!apiOnly)
             Panel {
                 Heading("本机数据")
-                Caption("导出文件含餐食信息，不含照片或 API 密钥。请妥善保管。")
+                Caption("导出含餐食和补充说明，不含配方库、照片或 API 密钥。请妥善保管。")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
                         { json.launch("meals.json") },
@@ -143,7 +143,7 @@ fun SettingsScreen(
         Caption(disclaimer)
     }
     if (clear)
-        ConfirmDelete("清空历史记录？", "所有餐食记录和对应照片将永久删除。个人档案和识别设置会保留。", { clear = false }) {
+        ConfirmDelete("清空历史记录？", "所有餐食记录和对应照片将永久删除。配方、个人档案和识别设置会保留。", { clear = false }) {
             clear = false
             vm.clear()
         }
